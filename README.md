@@ -7,7 +7,7 @@
   <sub>⬆️是的，你没看错<br>这些都是使用 SVG 进行的重构，没有用苹果自家的壁纸动效系统</sub>
 </p>
 
-[全部动画](svg-exports/)
+[全部动画](svg-exports/)  ｜  [在线预览](https://haru.ac/macintosh-motion)
 
 ## 预览
 
