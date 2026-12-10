@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Macintosh 动画预览</title>
+<style>
+  :root {
+    --bg-top: #FCEEF3; --bg-mid: #F8E1EA; --bg-bot: #F1CEDC;
+    --paper: #F6F3EE; --panel: #FDFBF7; --line: #D9D2C9;
+    --text: #2E2A27; --muted: #6D635B; --accent: #89425A;
+    --bar: #2D2926; --bar-text: #FBF8F2;
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; }
+  body { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
+    background: var(--paper); color: var(--text); font: 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  h1, h2 { margin: 0; }
+  button, select, input { font: inherit; color: inherit; }
+  button, select { min-height: 32px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+  button { padding: 4px 10px; cursor: pointer; }
+  select { min-width: 0; padding: 3px 6px; }
+  button:hover { background: #EEE9E1; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font: 12px ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+  #toolbar { display: grid; grid-template-columns: auto minmax(0, 240px) minmax(max-content, 1fr); align-items: center;
+    gap: 16px; padding: 9px 16px; background: var(--bar); color: var(--bar-text); }
+  #toolbar h1 { font: 700 22px/1 "Arial Rounded MT Bold", ui-rounded, "Avenir Next", sans-serif; }
+  #toolbar select, #toolbar button { background: var(--bar); color: var(--bar-text); border-color: #68605A; }
+  #toolbar button:hover { background: #453D38; }
+  #toolbar :focus-visible { outline-color: #E8ADBF; }
+  .toolbar-actions { justify-self: end; display: flex; gap: 6px; }
+  #toolbar #btn-export, #toolbar #btn-hud[aria-pressed="true"] { background: var(--bar-text); color: var(--bar); border-color: var(--bar-text); }
+  #toolbar #btn-export:hover, #toolbar #btn-hud[aria-pressed="true"]:hover { background: #E9E2D8; }
+
+  #workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(265px, 24vw, 320px); grid-template-rows: minmax(0, 1fr);
+    min-width: 0; min-height: 0; }
+  #preview { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  #stage-wrap { position: relative; overflow: hidden;
+    background: linear-gradient(168deg, var(--bg-top) 0%, var(--bg-mid) 54%, var(--bg-bot) 100%); }
+  #stage-vignette { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 72% 72% at 46% 45%, rgba(255,255,255,.22) 0%, transparent 68%, rgba(160,72,106,.11) 100%); }
+  #perspective-host { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  #perspective-plane { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; transform-style: preserve-3d; will-change: transform; }
+  #svg-stage { display: block; overflow: visible; }
+
+  #transport { display: grid; gap: 7px; padding: 9px 12px 10px; border-top: 1px solid var(--line); }
+  .tr-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .tr-top button { min-width: 32px; padding-inline: 5px; }
+  #b-play { color: var(--bar-text); background: var(--bar); border-color: var(--bar); }
+  #b-play:hover { background: #453D38; }
+  #time { margin-left: auto; white-space: nowrap; }
+  #speed { width: auto; }
+  .tl-wrap { position: relative; display: flex; align-items: center; height: 16px; }
+  #chapters { position: absolute; inset: 4px 7px; pointer-events: none; }
+  #chapters div { position: absolute; top: 0; bottom: 0; border-left: 1px solid #9E8E81; }
+  #scrubber { position: relative; margin: 0; }
+
+  #inspector { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 16px; background: var(--panel);
+    border-left: 1px solid var(--line); }
+  .sec { padding: 14px 0; }
+  .sec + .sec { border-top: 1px solid var(--line); }
+  .sec h2 { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+  #inspector select { width: 100%; }
+  .palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 9px 0; }
+  .palette label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  .palette input { display: block; width: 100%; height: 30px; padding: 2px; background: transparent;
+    border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
+  .row { display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 1px; }
+  .row + .row { margin-top: 8px; }
+  .val { color: var(--muted); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .row input[type="range"] { grid-column: 1 / -1; margin: 0; }
+  .toggle { display: flex; align-items: center; gap: 7px; margin-top: 7px; }
+  .toggle input { margin: 0; accent-color: var(--accent); }
+  #pip { margin-top: 8px; }
+  #pip-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  #pip-cam { display: block; margin-top: 4px; color: var(--muted); }
+
+  @media (max-width: 540px), (max-width: 1024px) and (orientation: portrait) {
+    #workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 56fr) minmax(0, 44fr); }
+    #inspector { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 540px) {
+    #toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 7px 10px; }
+    #toolbar h1 { font-size: 20px; }
+    #toolbar button { padding-inline: 7px; }
+    #program { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+    #transport { padding: 7px 8px; }
+    .tr-top { gap: 4px; }
+    .tr-top button { min-width: 27px; }
+  }
+
+  body.panel-hidden #workspace, body.hud-hidden #workspace { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  body.panel-hidden #inspector, body.hud-hidden #inspector, body.hud-hidden #transport { display: none; }
+  body.hud-hidden #preview { grid-template-rows: minmax(0, 1fr); }
+  body.hud-hidden #toolbar { padding: 0; }
+  body.hud-hidden #toolbar h1, body.hud-hidden #program, body.hud-hidden #btn-panel, body.hud-hidden #btn-export { display: none; }
+  body.hud-hidden .toolbar-actions { display: contents; }
+  body.hud-hidden #btn-hud { position: fixed; top: 9px; right: 12px; z-index: 1; }
+</style>
+</head>
+<body>
+<header id="toolbar">
+  <h1>Macintosh</h1>
+  <select id="program" aria-label="场景"></select>
+  <div class="toolbar-actions">
+    <button id="btn-panel" type="button" aria-controls="inspector" aria-expanded="true">参数</button>
+    <button id="btn-hud" type="button" aria-pressed="false" title="纯净模式 (H)">纯净</button>
+    <button id="btn-export" type="button" title="以当前状态导出为 SVG">导出当前帧</button>
+  </div>
+</header>
+
+<main id="workspace">
+  <section id="preview" aria-label="动画预览">
+    <div id="stage-wrap">
+      <div id="stage-vignette"></div>
+      <div id="perspective-host">
+        <div id="perspective-plane">
+          <svg id="svg-stage" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <g id="proj"><g id="pan"><g id="px-layer" shape-rendering="geometricPrecision"></g></g></g>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div id="transport">
+      <div class="tr-top">
+        <button id="b-play" type="button" aria-label="播放或暂停" title="播放或暂停 (空格)">❚❚</button>
+        <button id="b-prev" type="button" aria-label="上一个场景" title="上一个场景 ([)">⏮</button>
+        <button id="b-next" type="button" aria-label="下一个场景" title="下一个场景 (])">⏭</button>
+        <button id="b-back" type="button" aria-label="后退一帧" title="后退一帧 (←)">‹</button>
+        <button id="b-fwd" type="button" aria-label="前进一帧" title="前进一帧 (→)">›</button>
+        <span id="time" class="mono">00.00 / 00.0s</span>
+        <select id="speed" aria-label="播放速度">
+          <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option><option value="2">2×</option>
+        </select>
+      </div>
+      <div class="tl-wrap"><div id="chapters"></div><input type="range" id="scrubber" min="0" max="10" step="0.01" aria-label="播放位置"></div>
+    </div>
+  </section>
+
+  <aside id="inspector" aria-label="参数">
+    <div class="sec">
+      <h2>配色</h2>
+      <select id="theme" aria-label="配色预设">
+        <option value="sakura">樱花</option><option value="peach">蜜桃</option><option value="dusty">玫瑰</option>
+        <option value="lilac">丁香</option><option value="darkrose">深玫瑰</option><option value="custom">自定义</option>
+      </select>
+      <div class="palette">
+        <label>上<input type="color" data-color="top" aria-label="背景上方颜色"></label>
+        <label>中<input type="color" data-color="mid" aria-label="背景中间颜色"></label>
+        <label>下<input type="color" data-color="bot" aria-label="背景下方颜色"></label>
+      </div>
+      <select id="contrast" aria-label="像素对比度">
+        <option value="screensaver">标准对比度</option><option value="wallpaper">低对比度</option>
+      </select>
+    </div>
+
+    <div class="sec">
+      <h2>镜头</h2>
+      <label class="row"><span>缩放</span><span class="val mono" id="v-zoom">1.00×</span>
+        <input type="range" id="r-zoom" min="0.4" max="2.5" step="0.05" value="1"></label>
+      <label class="toggle"><input type="checkbox" id="chk-bounds">防出界</label>
+      <label class="toggle"><input type="checkbox" id="chk-flat">正面视角</label>
+      <label class="toggle"><input type="checkbox" id="chk-pip">原始画面</label>
+      <div id="pip" hidden><canvas id="pip-canvas" width="512" height="342"></canvas><span id="pip-cam" class="mono"></span></div>
+    </div>
+
+    <div class="sec">
+      <h2>像素</h2>
+      <label class="row"><span>像素大小</span><span class="val mono" id="v-fill">0.83</span>
+        <input type="range" id="r-fill" min="0.5" max="1" step="0.01" value="0.83"></label>
+      <label class="row"><span>圆角</span><span class="val mono" id="v-rx">0.09</span>
+        <input type="range" id="r-rx" min="0" max="0.45" step="0.01" value="0.09"></label>
+      <label class="row"><span>阴影</span><span class="val mono" id="v-shadow">0.24</span>
+        <input type="range" id="r-shadow" min="0" max="0.55" step="0.02" value="0.24"></label>
+      <label class="row"><span>潮汐带宽</span><span class="val mono" id="v-band">0.25</span>
+        <input type="range" id="r-band" min="0.05" max="0.6" step="0.01" value="0.25"></label>
+    </div>
+
+    <div class="sec">
+      <h2>播放</h2>
+      <select id="chapter-list" aria-label="跳到镜头"></select>
+      <label class="toggle"><input type="checkbox" id="chk-next" checked>自动播放下一场</label>
+    </div>
+  </aside>
+</main>
+
+<script src="assets_v2.js"></script>
+<script src="engine/mac_engine.js"></script>
+<script src="engine/originals.js"></script>
+<script>
+(() => {
+  const E = window.MacEngine, A = window.MAC_ASSETS_V2;
+  E.load(A);
+  const SVG_NS = "http://www.w3.org/2000/svg", W = E.W, H = E.H;
+  // Apple framing, fitted to /System/Library/Wallpapers/.thumbnails/Macintosh.heic (audit/fit_camera.py)
+  const VIS_W = 109.74, D_RATIO = 60.14;
+
+  const APPLE = [
+    ["MacWriteTextInput", "MacWrite 打字"], ["MacWrite", "MacWrite 文档"], ["MacWriteStyleMenu", "Style 菜单"],
+    ["MacPaintHello", "MacPaint hello"], ["MacPaint", "MacPaint 工具"], ["IconGarden", "图标花园"],
+    ["IconGardenWallpaper", "桌面主画面"], ["Finder", "Finder 废纸篓"], ["DeskAccessories", "计算器 / 拼图"],
+    ["System1ControlPanel", "控制面板 1"], ["System6ControlPanel", "控制面板 6"], ["AlertSounds", "提示音"],
+    ["QuitDialog", "退出对话框"], ["StartupHappyMac", "开机笑脸"], ["StartupWelcome", "Welcome"]
+  ].filter(([id]) => A.programs[id]);
+  const ORIG = [
+    ["Orig_SoundEdit", "SoundEdit 声波"], ["Orig_MacDraw", "MacDraw 制图"], ["Orig_NotePad", "Note Pad 翻页"],
+    ["Orig_OrbitClock", "Orbit 星轨钟"], ["Orig_MacTerminal", "MacTerminal"], ["Orig_HyperCard", "HyperCard 灯塔"]
+  ].filter(([id]) => A.programs[id]);
+  const ORDER = [...APPLE, ...ORIG].map(x => x[0]);
+  const THEMES = {
+    sakura: { top: "#FCEEF3", mid: "#F8E1EA", bot: "#F1CEDC", ink: "#B35879", ink2: "#CE89A2", shadow: "#7B2848" },
+    peach: { top: "#FDF1EB", mid: "#F9E2D7", bot: "#F3CEBE", ink: "#B36355", ink2: "#CE9388", shadow: "#7A3429" },
+    dusty: { top: "#F8E5EC", mid: "#F2D4DF", bot: "#E8BFCE", ink: "#9A4867", ink2: "#BC7690", shadow: "#631F3A" },
+    lilac: { top: "#F7EEFA", mid: "#EEDFF5", bot: "#E3CBEF", ink: "#8B58A3", ink2: "#B089C3", shadow: "#532968" },
+    darkrose: { top: "#3A1C28", mid: "#2F1520", bot: "#240F18", ink: "#F4A4C0", ink2: "#B96C88", shadow: "#0F0409" }
+  };
+  THEMES.custom = { ...THEMES.sakura };
+  const S = { id: null, prog: null, t: 0, playing: true, speed: 1, theme: "sakura", contrast: "screensaver",
+    zoomMul: 1, fillBounds: false, flat: false, pip: false, fill: 0.83, rx: 0.09, shadow: 0.24, band: 0.25, next: true };
+  const $ = id => document.getElementById(id);
+  const els = { stage: $("stage-wrap"), svg: $("svg-stage"), plane: $("perspective-plane"), host: $("perspective-host"),
+    proj: $("proj"), pan: $("pan"), layer: $("px-layer"), scrub: $("scrubber"), time: $("time"), play: $("b-play"), pip: $("pip-canvas") };
+  const colors = document.querySelectorAll("[data-color]");
+  const pipCtx = els.pip.getContext("2d"), pipImg = pipCtx.createImageData(W, H);
+  const fb = new Uint8Array(W * H);
+
+  // ---------------------------------------------------------------- pixel surface (keyed rect pool)
+  const live = new Map(); const free = [];
+  let frameTag = 0, lastFbKey = "", lastPipMs = -1e9;
+  function rectFor(k) {
+    let rec = live.get(k);
+    if (!rec) {
+      let item = free.pop();
+      if (!item) item = { el: els.layer.appendChild(document.createElementNS(SVG_NS, "rect")), x: -1, y: -1, s: -1, tag: 0 };
+      else item.el.removeAttribute("display");
+      rec = item; live.set(k, rec);
+    }
+    return rec;
+  }
+  function placeRect(r, x, y, s) {
+    const sizeChanged = Math.abs(s - r.s) >= 0.004;
+    if (!sizeChanged && r.x === x && r.y === y) return;
+    const sz = S.fill * s, h = sz / 2;
+    r.x = x; r.y = y;
+    r.el.setAttribute("x", (x + 0.5 - h).toFixed(3));
+    r.el.setAttribute("y", (y + 0.5 - h).toFixed(3));
+    if (sizeChanged) {
+      r.s = s;
+      const szStr = sz.toFixed(3);
+      r.el.setAttribute("width", szStr);
+      r.el.setAttribute("height", szStr);
+      r.el.setAttribute("rx", (S.rx * s).toFixed(3));
+    }
+  }
+  function invalidateAll() { for (const r of live.values()) r.s = -1; for (const r of free) r.s = -1; }
+
+  // ---------------------------------------------------------------- scale ramp (Apple: scale in/out with a ramp direction)
+  const easeOut = x => 1 - Math.pow(1 - x, 3);
+  function scaleInfo(prog, t) {
+    const segs = prog.tl.scale.segs; let g = segs[0];
+    for (const s of segs) { if (s.t0 <= t) g = s; else break; }
+    return { S: prog.tl.scale.at(t)[0], out: g.to[0] < g.from[0] };
+  }
+
+  // ---------------------------------------------------------------- 3D ray-plane & viewport helpers
+  let lastPW = 0, lastPH = 0, lastVW = 0, lastVH = 0;
+  function syncPlaneSize(vw, vh) {
+    // Oversized 1:1 CSS-pixel SVG plane so 3D rotateX(45°) rotateZ(±22.5°) never clips any viewport corner
+    const pw = Math.ceil((vw * 1.28 + vh * 0.88) / 32) * 32;
+    const ph = Math.ceil((vw * 0.68 + vh * 1.78) / 32) * 32;
+    if (pw !== lastPW || ph !== lastPH || vw !== lastVW || vh !== lastVH) {
+      lastPW = pw; lastPH = ph; lastVW = vw; lastVH = vh;
+      els.plane.style.width = `${pw}px`;
+      els.plane.style.height = `${ph}px`;
+      els.plane.style.left = `${((vw - pw) / 2).toFixed(1)}px`;
+      els.plane.style.top = `${((vh - ph) / 2).toFixed(1)}px`;
+      els.svg.setAttribute("width", String(pw));
+      els.svg.setAttribute("height", String(ph));
+      els.svg.setAttribute("viewBox", `0 0 ${pw} ${ph}`);
+    }
+    return [pw, ph];
+  }
+
+  /** Exact inverse of CSS perspective(D) * rotateX(pitch) * rotateZ(yaw): screen offset (sx, sY) -> unscaled plane offset (u, w). */
+  function screenToPlane(sx, sY, cy, sy, cp, sp, D) {
+    // Under CSS rotateX(pitch), y2 = y1*cp, z2 = -y1*sp (or +y1*sp); perspective divides by (1 - z2/D).
+    // Check exact CSS Transforms Level 2 rotateX(a): row2=[0, cos, -sin, 0], row3=[0, sin, cos, 0] -> z2 = y1*sp.
+    const denom = Math.max(0.08, cp + (sY * sp) / D);
+    const y1 = sY / denom;
+    const wClip = 1 - (y1 * sp) / D;
+    const x1 = sx * wClip;
+    return [x1 * cy + y1 * sy, -x1 * sy + y1 * cy];
+  }
+
+  /** Segment-endpoint remapped scroll so optional edge-safe mode never stalls/freezes at t=0. */
+  function remappedScroll(prog, t, minX, maxX, minY, maxY) {
+    const clX = x => minX <= maxX ? Math.min(maxX, Math.max(minX, x)) : W / 2;
+    const clY = y => minY <= maxY ? Math.min(maxY, Math.max(minY, y)) : H / 2;
+    const s = prog.tl.scroll.segs;
+    let lo = 0, hi = s.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (s[mid].t0 <= t) lo = mid; else hi = mid - 1; }
+    const g = s[lo];
+    const fx = clX(g.from[0]), fy = clY(g.from[1]);
+    const tx = clX(g.to[0]), ty = clY(g.to[1]);
+    if (t >= g.t1 || g.t1 <= g.t0) return [tx, ty];
+    const fn = E.CURVES[g.curve] || E.CURVES.linear;
+    const p = fn((t - g.t0) / (g.t1 - g.t0));
+    return [fx + (tx - fx) * p, fy + (ty - fy) * p];
+  }
+
+  // ---------------------------------------------------------------- frame
+  function render(forcePip = false) {
+    const p = S.prog; if (!p) return;
+    const t = S.t, v = p.view(t);
+    const fbKey = `${S.id}:${Math.floor(t * 60)}`;
+    const fbDirty = fbKey !== lastFbKey;
+    if (fbDirty) { p.frameAt(t, fb); lastFbKey = fbKey; }
+    const yaw = S.flat ? 0 : v.yaw, pitch = S.flat ? 0 : v.pitch;
+    const vw = Math.max(1, els.stage.clientWidth), vh = Math.max(1, els.stage.clientHeight);
+    const [pw, ph] = syncPlaneSize(vw, vh);
+    const D = D_RATIO * Math.max(vw, vh);
+
+    const ywRad = yaw * Math.PI / 180, ptRad = pitch * Math.PI / 180;
+    const cy = Math.cos(ywRad), sy = Math.sin(ywRad), cp = Math.cos(ptRad), sp = Math.sin(ptRad);
+
+    // Cover-mode base scale (matches Apple 109.74 vpx on 16:10+, prevents pullback on narrow/tall windows)
+    const VIS_H = VIS_W / 1.6;
+    const baseZ = Math.max(vw / VIS_W, vh / VIS_H);
+    let Z = baseZ * Math.pow(2, v.zoom) * S.zoomMul;
+
+    // Project the 4 viewport corners onto the tilted plane (in CSS px before dividing by Z)
+    const cornersPx = [
+      screenToPlane(-vw / 2, -vh / 2, cy, sy, cp, sp, D),
+      screenToPlane(vw / 2, -vh / 2, cy, sy, cp, sp, D),
+      screenToPlane(vw / 2, vh / 2, cy, sy, cp, sp, D),
+      screenToPlane(-vw / 2, vh / 2, cy, sy, cp, sp, D)
+    ];
+    let uMin = 1e9, uMax = -1e9, wMin = 1e9, wMax = -1e9;
+    for (const [u, w] of cornersPx) {
+      if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+      if (w < wMin) wMin = w; if (w > wMax) wMax = w;
+    }
+
+    let camX = v.x, camY = v.y;
+    if (S.fillBounds) {
+      // Ensure zoom cannot pull out wider than the 512x342 screen itself, and remap segment endpoints smoothly
+      const zMin = Math.max((uMax - uMin) / (W - 2), (wMax - wMin) / (H - 2));
+      if (Z < zMin) Z = zMin;
+      const minX = -uMin / Z + 0.5, maxX = (W - 1.5) - uMax / Z;
+      const minY = -wMin / Z + 0.5, maxY = (H - 1.5) - wMax / Z;
+      [camX, camY] = remappedScroll(p, t, minX, maxX, minY, maxY);
+    }
+
+    els.host.style.perspective = `${D.toFixed(0)}px`;
+    els.plane.style.transform = `rotateX(${pitch}deg) rotateZ(${yaw}deg)`;
+    els.proj.setAttribute("transform", `translate(${(pw / 2).toFixed(1)} ${(ph / 2).toFixed(1)}) scale(${Z.toFixed(4)})`);
+    els.pan.setAttribute("transform", `translate(${(-camX).toFixed(3)} ${(-camY).toFixed(3)})`);
+
+    // Exact visible virtual-pixel bounding box (+6 vpx safety margin for tile size, shadow & perspective)
+    const PAD = 6;
+    const x0 = Math.max(0, Math.floor(camX + uMin / Z - PAD));
+    const x1 = Math.min(W - 1, Math.ceil(camX + uMax / Z + PAD));
+    const y0 = Math.max(0, Math.floor(camY + wMin / Z - PAD));
+    const y1 = Math.min(H - 1, Math.ceil(camY + wMax / Z + PAD));
+
+    const { S: sc, out } = scaleInfo(p, t), bw = Math.max(0.01, S.band), ramp = v.ramp;
+    const isHorizRamp = ramp === "Right" || ramp === "Left";
+    const axisHalf = isHorizRamp ? Math.max(-uMin, uMax) / Z : Math.max(-wMin, wMax) / Z;
+    const rampSpan = Math.max(140 / (Math.pow(2, v.zoom) * S.zoomMul), 2 * axisHalf + 2);
+    const rampDir = out ? -1 : 1;
+    const animY = (1 + bw) * sc - (0.5 + bw);
+    frameTag++;
+    for (let y = y0; y <= y1; y++) {
+      const row = y * W;
+      for (let x = x0; x <= x1; x++) {
+        if (!fb[row + x]) continue;
+        let s;
+        if (sc >= 0.999) s = 1; else if (sc <= 0.001) s = 0;
+        else if (ramp === "None" || !ramp) s = sc;
+        else {
+          // Exact Apple PixelsLayer + pixelVertex math: live-translated bitmap-axis ramp + Hermite smoothstep
+          let pos;
+          if (ramp === "Right") pos = (rampDir * ((x + 1) - camX)) / rampSpan;
+          else if (ramp === "Left") pos = (rampDir * (camX - (x + 1))) / rampSpan;
+          else if (ramp === "Down") pos = (rampDir * ((y + 1) - camY)) / rampSpan;
+          else pos = (rampDir * (camY - (y + 1))) / rampSpan; // Up
+          const u = Math.min(1, Math.max(0, (pos - animY) / bw));
+          s = 1 - u * u * (3 - 2 * u);
+        }
+        if (s <= 0.008) continue;
+        const r = rectFor(row + x); r.tag = frameTag; placeRect(r, x, y, s);
+      }
+    }
+    for (const [k, r] of live) if (r.tag !== frameTag) { r.el.setAttribute("display", "none"); live.delete(k); free.push(r); }
+
+    els.time.textContent = `${t.toFixed(2).padStart(5, "0")} / ${p.duration.toFixed(1)}s`;
+    els.scrub.value = String(t);
+    const nowMs = performance.now();
+    if (S.pip && (forcePip || nowMs - lastPipMs >= 32)) {
+      drawPip(camX, camY, cornersPx, Z, v, fbDirty || forcePip);
+      lastPipMs = nowMs;
+    }
+  }
+
+  function drawPip(camX, camY, cornersPx, Z, v, rebuildImg = true) {
+    if (rebuildImg) {
+      const th = THEMES[S.theme], ink = hex(S.contrast === "wallpaper" ? th.ink2 : th.ink), bg = hex(th.mid), d = pipImg.data;
+      for (let i = 0, j = 0; i < fb.length; i++, j += 4) { const c = fb[i] ? ink : bg; d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = 255; }
+    }
+    pipCtx.putImageData(pipImg, 0, 0);
+    pipCtx.strokeStyle = "#E0306A"; pipCtx.lineWidth = 2; pipCtx.beginPath();
+    [...cornersPx, cornersPx[0]].forEach(([u, w], i) => {
+      const X = camX + u / Z, Y = camY + w / Z;
+      i ? pipCtx.lineTo(X, Y) : pipCtx.moveTo(X, Y);
+    });
+    pipCtx.stroke();
+    $("pip-cam").textContent = `cam ${v.yaw}°/${v.pitch}° · ${camX.toFixed(0)},${camY.toFixed(0)}`;
+  }
+  const hexCache = {};
+  function hex(h) { return hexCache[h] || (hexCache[h] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))); }
+
+  // ---------------------------------------------------------------- program loading
+  function load(id) {
+    S.id = id; S.t = 0;
+    S.prog = new E.Program(id, A.programs[id], { clock0: Date.now() });
+    $("program").value = id;
+    els.scrub.max = String(Math.max(0.1, S.prog.duration));
+    const marks = S.prog.tl.marks.length ? S.prog.tl.marks : [{ t: 0, scene: "—" }];
+    const dur = Math.max(0.1, S.prog.duration);
+    $("chapters").innerHTML = marks.map((m, i) => {
+      const t1 = i + 1 < marks.length ? marks[i + 1].t : dur;
+      return `<div style="left:${(m.t / dur * 100).toFixed(2)}%;width:${((t1 - m.t) / dur * 100).toFixed(2)}%"></div>`;
+    }).join("");
+    const chapters = $("chapter-list");
+    chapters.replaceChildren(new Option("跳到镜头", ""));
+    for (const m of marks) chapters.append(new Option(`${m.scene} · ${m.t.toFixed(0)}s`, m.t + 0.01));
+    lastFbKey = "";
+    render(true);
+  }
+  function step(d) { const i = ORDER.indexOf(S.id); load(ORDER[(i + d + ORDER.length) % ORDER.length]); }
+
+  function applyTheme() {
+    const th = THEMES[S.theme];
+    $("theme").value = S.theme;
+    for (const input of colors) input.value = th[input.dataset.color];
+    document.documentElement.style.setProperty("--bg-top", th.top);
+    document.documentElement.style.setProperty("--bg-mid", th.mid);
+    document.documentElement.style.setProperty("--bg-bot", th.bot);
+    els.layer.setAttribute("fill", S.contrast === "wallpaper" ? th.ink2 : th.ink);
+    if (S.shadow <= 0.001) {
+      els.host.style.filter = "none";
+    } else {
+      const [sr, sg, sb] = hex(th.shadow);
+      els.host.style.filter = `drop-shadow(1.8px 2.8px 0.7px rgba(${sr},${sg},${sb},${S.shadow.toFixed(2)}))`;
+    }
+  }
+
+  // ---------------------------------------------------------------- UI wiring
+  const program = $("program");
+  for (const [label, scenes] of [["Apple 原版", APPLE], ["自制", ORIG]]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const [id, title] of scenes) group.append(new Option(title, id));
+    program.append(group);
+  }
+  program.onchange = () => load(program.value);
+  $("chapter-list").onchange = e => {
+    if (e.target.value === "") return;
+    S.t = +e.target.value;
+    e.target.value = "";
+    render();
+  };
+  $("theme").onchange = e => { S.theme = e.target.value; applyTheme(); render(true); };
+  $("contrast").onchange = e => { S.contrast = e.target.value; applyTheme(); render(true); };
+  for (const input of colors) input.oninput = () => {
+    THEMES.custom = { ...THEMES[S.theme], [input.dataset.color]: input.value };
+    S.theme = "custom";
+    applyTheme();
+    render(true);
+  };
+  $("speed").onchange = e => { S.speed = +e.target.value; };
+  const bind = (id, key, fmt, after) => { const r = $(id); r.oninput = () => { S[key] = +r.value; $("v-" + id.slice(2)).textContent = fmt(S[key]); after && after(); render(); }; };
+  bind("r-zoom", "zoomMul", v => v.toFixed(2) + "×");
+  bind("r-fill", "fill", v => v.toFixed(2), invalidateAll);
+  bind("r-rx", "rx", v => v.toFixed(2), invalidateAll);
+  bind("r-shadow", "shadow", v => v.toFixed(2), applyTheme);
+  bind("r-band", "band", v => v.toFixed(2));
+  $("chk-bounds").onchange = e => { S.fillBounds = e.target.checked; render(true); };
+  $("chk-flat").onchange = e => { S.flat = e.target.checked; render(true); };
+  $("chk-pip").onchange = e => { S.pip = e.target.checked; $("pip").hidden = !S.pip; render(true); };
+  $("chk-next").onchange = e => { S.next = e.target.checked; };
+  const togglePlay = () => { S.playing = !S.playing; els.play.textContent = S.playing ? "❚❚" : "▶"; };
+  els.play.onclick = togglePlay;
+  $("b-prev").onclick = () => step(-1); $("b-next").onclick = () => step(1);
+  const nudge = d => { S.playing = false; els.play.textContent = "▶"; S.t = Math.max(0, Math.min(S.prog.duration, S.t + d)); render(); };
+  $("b-back").onclick = () => nudge(-1 / 60); $("b-fwd").onclick = () => nudge(1 / 60);
+  els.scrub.oninput = () => { S.t = +els.scrub.value; render(); };
+  $("btn-panel").onclick = e => {
+    const hidden = document.body.classList.toggle("panel-hidden");
+    e.currentTarget.setAttribute("aria-expanded", String(!hidden));
+  };
+  const toggleHud = () => {
+    const hidden = document.body.classList.toggle("hud-hidden");
+    $("btn-hud").setAttribute("aria-pressed", String(hidden));
+    $("btn-hud").textContent = hidden ? "退出纯净" : "纯净";
+  };
+  $("btn-hud").onclick = toggleHud;
+  $("btn-export").onclick = exportSVG;
+  const observer = new ResizeObserver(() => render());
+  observer.observe(els.stage);
+  window.addEventListener("keydown", e => {
+    if (e.key === "Escape" && document.body.classList.contains("hud-hidden")) { toggleHud(); return; }
+    if (e.target.matches("input, select")) return;
+    if (e.code === "Space" && !e.target.matches("button")) { e.preventDefault(); togglePlay(); }
+    else if (e.key === "h" || e.key === "H") toggleHud();
+    else if (e.key === "[") step(-1); else if (e.key === "]") step(1);
+    else if (e.code === "ArrowLeft") nudge(-1 / 60); else if (e.code === "ArrowRight") nudge(1 / 60);
+  });
+
+  function exportSVG() {
+    render();
+    const th = THEMES[S.theme], v = S.prog.view(S.t);
+    const vw = Math.max(1, els.stage.clientWidth), vh = Math.max(1, els.stage.clientHeight);
+    const yawD = S.flat ? 0 : v.yaw, pitchD = S.flat ? 0 : v.pitch;
+    const yw = yawD * Math.PI / 180, pt = pitchD * Math.PI / 180;
+    const cy = Math.cos(yw), sy = Math.sin(yw), cp = Math.cos(pt), sp = Math.sin(pt);
+    const D = D_RATIO * Math.max(vw, vh);
+    let Z = Math.max(vw / VIS_W, vh / (VIS_W / 1.6)) * Math.pow(2, v.zoom) * S.zoomMul;
+    const cornersPx = [[-vw / 2, -vh / 2], [vw / 2, -vh / 2], [vw / 2, vh / 2], [-vw / 2, vh / 2]]
+      .map(([sx, sY]) => screenToPlane(sx, sY, cy, sy, cp, sp, D));
+    const uMin = Math.min(...cornersPx.map(c => c[0])), uMax = Math.max(...cornersPx.map(c => c[0]));
+    const wMin = Math.min(...cornersPx.map(c => c[1])), wMax = Math.max(...cornersPx.map(c => c[1]));
+    let camX = v.x, camY = v.y;
+    if (S.fillBounds) {
+      Z = Math.max(Z, (uMax - uMin) / (W - 2), (wMax - wMin) / (H - 2));
+      const minX = -uMin / Z + 0.5, maxX = (W - 1.5) - uMax / Z;
+      const minY = -wMin / Z + 0.5, maxY = (H - 1.5) - wMax / Z;
+      [camX, camY] = remappedScroll(S.prog, S.t, minX, maxX, minY, maxY);
+    }
+    const m = `matrix(${(cy * Z).toFixed(4)} ${(sy * cp * Z).toFixed(4)} ${(-sy * Z).toFixed(4)} ${(cy * cp * Z).toFixed(4)} ${(vw / 2).toFixed(1)} ${(vh / 2).toFixed(1)})`;
+    const rects = []; for (const r of live.values()) { const el = r.el; rects.push(`<rect x="${el.getAttribute("x")}" y="${el.getAttribute("y")}" width="${el.getAttribute("width")}" height="${el.getAttribute("height")}" rx="${el.getAttribute("rx")}"/>`); }
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vw} ${vh}" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style="background:${th.mid}"><defs><linearGradient id="bg" x1="0" y1="0" x2=".18" y2="1"><stop offset="0" stop-color="${th.top}"/><stop offset=".54" stop-color="${th.mid}"/><stop offset="1" stop-color="${th.bot}"/></linearGradient><radialGradient id="vignette" cx="46%" cy="45%" r="72%"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".68" stop-color="#A0486A" stop-opacity="0"/><stop offset="1" stop-color="#A0486A" stop-opacity=".11"/></radialGradient><filter id="sh" x="-5%" y="-5%" width="115%" height="115%"><feDropShadow dx="0.16" dy="0.26" stdDeviation="0.06" flood-color="${th.shadow}" flood-opacity="${S.shadow}"/></filter></defs><rect width="${vw}" height="${vh}" fill="url(#bg)"/><rect width="${vw}" height="${vh}" fill="url(#vignette)"/><g transform="${m}"><g transform="translate(${(-camX).toFixed(3)} ${(-camY).toFixed(3)})" fill="${S.contrast === "wallpaper" ? th.ink2 : th.ink}" filter="url(#sh)">${rects.join("")}</g></g></svg>`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    a.download = `${S.id}-${S.t.toFixed(2)}s.svg`; a.click(); URL.revokeObjectURL(a.href);
+  }
+
+  // ---------------------------------------------------------------- loop
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (S.playing && S.prog) {
+      S.t += dt * S.speed;
+      if (S.t >= S.prog.duration) { if (S.next) step(1); else S.t = 0; }
+      render();
+    }
+    requestAnimationFrame(tick);
+  }
+  applyTheme();
+  const want = new URLSearchParams(location.search).get("p");
+  load(want && A.programs[want] ? want : "MacWriteTextInput");
+  window.__lab = { S, load, render, E };
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
